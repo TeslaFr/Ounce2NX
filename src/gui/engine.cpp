@@ -492,6 +492,10 @@ std::vector<std::string> pythonCommand()
     if (fs::is_regular_file(u8(bundled), ec)) {
         return {bundled};
     }
+    bundled = payloadDir() + "/python/python.exe";
+    if (!payloadDir().empty() && fs::is_regular_file(u8(bundled), ec)) {
+        return {bundled};
+    }
     return {"py", "-3"};
 #else
     return {"python3"};
@@ -616,7 +620,11 @@ std::string payloadDir()
     if (dir.empty()) {
         return "";
     }
+#ifdef _WIN32
+    fs::path p = u8(dir) / "share" / "ounce2nx" / "payload";
+#else
     fs::path p = u8(dir).parent_path() / "share" / "ounce2nx" / "payload";
+#endif
     std::error_code ec;
     return fs::is_regular_file(p / "payload.json", ec) ? str(p) : "";
 }

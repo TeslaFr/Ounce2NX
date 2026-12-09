@@ -1,6 +1,8 @@
 """Behavioral checks for the local Windows builder (stdlib unittest)."""
 import hashlib
 import importlib.util
+import json
+import zipfile
 import os
 import shutil
 import subprocess
@@ -61,6 +63,79 @@ class BuildTests(unittest.TestCase):
                 with patch.object(shader, "ROOT", tmp), patch.object(shader.os, "name", target):
                     opts = shader.Opts(["--no-profile", "extract", "work"])
                     self.assertEqual(os.path.basename(opts.uam), filename)
+
+    def test_switch_artifact_requires_matching_commit_and_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "artifact", Path(tmp) / "toolkit"
+            (src / "build").mkdir(parents=True)
+            (src / "build/o2n-game.nso").write_bytes(b"corrupt")
+            (src / "switch-manifest.json").write_text(json.dumps({
+                "commit": "1" * 40, "files": {"build/o2n-game.nso": "0" * 64,
+                    "build/Ounce2NX.nro": "0" * 64}}))
+            with self.assertRaisesRegex(RuntimeError, "commit"):
+                build.switch_binaries(dst, artifact=src, commit="2" * 40)
+            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                build.switch_binaries(dst, artifact=src, commit="1" * 40)
+            self.assertFalse((dst / "build/o2n-game.nso").exists())
+
+    def test_source_archive_matches_local_changes_and_refuses_dirty_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = Path(tmp) / "repo", Path(tmp) / "source.zip"
+            root.mkdir()
+            subprocess.run(["git", "init", "-q", root], check=True)
+            (root / "README.md").write_text("original")
+            (root / "tools/engine").mkdir(parents=True)
+            (root / "tools/engine/o2n_engine.py").write_text("# fixture engine")
+            subprocess.run(["git", "-C", root, "add", "."], check=True)
+            subprocess.run(["git", "-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                            "commit", "-qm", "fixture"], check=True)
+            head = subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
+            clean, clean_base = build.write_source(root, out, "owner/project", release=True)
+            self.assertEqual((clean, clean_base), (head, head))
+            with zipfile.ZipFile(out) as z:
+                self.assertEqual(z.comment.decode(), head)
+            (root / "README.md").write_text("local source")
+            with self.assertRaisesRegex(RuntimeError, "clean"):
+                build.write_source(root, out, "owner/project", release=True)
+            commit, base = build.write_source(root, out, "owner/project", release=False)
+            self.assertEqual(base, head)
+            self.assertNotEqual(commit, head)
+            self.assertEqual(len(commit), 40)
+            with zipfile.ZipFile(out) as z:
+                self.assertEqual(z.read("project-" + commit + "/README.md"), b"local source")
+            fetch_spec = importlib.util.spec_from_file_location("fetch", Path(__file__).parents[2] / "tools/engine/o2n_fetch.py")
+            fetch = importlib.util.module_from_spec(fetch_spec)
+            fetch_spec.loader.exec_module(fetch)
+            work, target = Path(tmp) / "work", Path(tmp) / "installed"
+            work.mkdir()
+            fetch.install_source(out, commit, str(target), str(work), {"commit": commit}, "test source")
+            self.assertEqual((target / "README.md").read_text(), "local source")
+
+    def test_toolkit_uses_the_linux_manifest_format_for_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree, out = Path(tmp) / "tree", Path(tmp) / "toolkit.zip"
+            (tree / "external/bin").mkdir(parents=True)
+            (tree / "build").mkdir()
+            (tree / "external/bin/o2n-uam.exe").write_bytes(b"compiler")
+            (tree / "build/o2n-game.nso").write_bytes(b"runtime")
+            (tree / "README.md").write_text("not a tool")
+            build.write_toolkit(tree, out, "1" * 40, {"source": "hacbrewpack-source.zip"})
+            with zipfile.ZipFile(out) as z:
+                m = json.loads(z.read("manifest.json"))
+                self.assertEqual((m["os"], m["arch"], m["commit"]), ("windows", "x86_64", "1" * 40))
+                self.assertNotIn("README.md", z.namelist())
+                self.assertEqual(m["files"]["external/bin/o2n-uam.exe"], hashlib.sha256(b"compiler").hexdigest())
+
+    def test_windows_checksums_preserve_linux_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "SHA256SUMS").write_text("abc  linux.AppImage\n")
+            binary = out / "windows.zip"
+            binary.write_bytes(b"windows")
+            build.write_checksums(out, [binary])
+            entries = dict((line.split()[1], line.split()[0]) for line in (out / "SHA256SUMS").read_text().splitlines())
+            self.assertEqual(entries["linux.AppImage"], "abc")
+            self.assertEqual(entries["windows.zip"], hashlib.sha256(b"windows").hexdigest())
 
     @unittest.skipUnless(shutil.which("x86_64-w64-mingw32-gcc"), "requires MinGW-w64")
     def test_dll_bundle_follows_transitive_imports_and_refuses_missing_dlls(self):

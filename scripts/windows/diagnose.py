@@ -15,7 +15,7 @@ def diagnose(root):
         print("Package: " + str(root), file=log)
         print("Python: " + sys.version.replace("\n", " "), file=log)
         for name in ("Ounce2NX.exe", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll",
-                     "resources/font/font.ttf", "engine/o2n_fetch.py"):
+                     "resources/font/font.ttf", "engine/o2n_fetch.py", "share/ounce2nx/payload/payload.json"):
             path = root / name
             print(name + (": present" if path.is_file() else ": MISSING"), file=log)
         if os.name == "nt":

@@ -51,7 +51,10 @@ from the home screen as its own title.
 
 ### Does it run on Windows?
 
-In WSL2 with Ubuntu: see the [README](../README.md#windows-wsl2).
+Yes. Extract the Windows x64 ZIP and start `Ounce2NX.exe`; Python and the
+conversion tools are included. Windows 10 version 1903 or later is required.
+The Linux AppImage is also available through WSL2 with Ubuntu. See the
+[README](../README.md#windows).
 
 ### How do I report a problem?
 

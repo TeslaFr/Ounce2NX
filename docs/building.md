@@ -91,23 +91,34 @@ Then, from this checkout:
 ./scripts/build-windows.sh --jobs 8
 ```
 
-The result is `build/windows/Ounce2NX-windows-x86_64.zip`. Extract the whole
+The result is `dist/Ounce2NX-windows-x86_64.zip`, plus the prebuilt tools
+in `dist/ounce2nx-toolkit-windows-x86_64.zip` and their corresponding source
+in `dist/hacbrewpack-source-<commit>-windows.zip`. `dist/SHA256SUMS` covers
+these files. Extract the whole
 archive on Windows 10 version 1903 or later (including Windows 11) and start
 `Ounce2NX.exe`. The native executables request the UTF-8 Windows code page
 so that non-ASCII paths also work in their C filesystem calls. Python, the extractor's
 packages, the .NET runtime and the native conversion tools are included.
 Movie conversion still requires ffmpeg on PATH.
 
-This command snapshots the current local source, including uncommitted
-changes, and records the source hashes in `windows-build.json`. Downloaded
-sources are cached in `external/windows/`; Windows objects and binaries
-stay under `build/windows/`, separately from Linux builds. It does not
-install system packages or change GitHub Actions.
+The desktop ZIP has one `Ounce2NX-windows-x86_64/` folder containing the
+executable, DLLs, resources and download helper. As in the AppImage,
+`share/ounce2nx/payload/` contains `source.zip`, the toolkit ZIP, corresponding
+source, Python and `payload.json`. At first start these are installed into
+`%LOCALAPPDATA%/Ounce2NX/`. No loose repository, tests or build outputs are
+placed beside the executable.
 
-The Switch runtime and settings application are reused from the pinned
-release after checking the archive checksum, member hashes and matching
-Switch build inputs. If those inputs have changed, the command refuses to
-reuse the release binaries; a matching devkitPro build is then needed.
+Downloads are cached in `external/windows/`; Windows objects and binaries
+stay under `build/windows/`, separately from Linux builds. A local dirty
+checkout gets a content identity so that its source changes install as a
+new version. `--release` requires a clean checkout and packages exactly its
+commit, like the Linux release. Neither command installs system packages.
+
+GitHub Actions uses `--switch-dir build/windows-switch` to consume the
+Switch runtime and settings from the same workflow run. Their manifest
+must match the checkout commit and each file's hash. Locally, without this
+argument, the builder can reuse the pinned release only when its Switch
+build inputs still match the local source.
 
 For WinBoat, Remote Desktop, or Windows without an OpenGL 3.2 driver, add
 `--software-renderer` to the build command. This downloads a pinned Mesa
@@ -137,6 +148,17 @@ diagnostics without an external Windows Python or .NET installation.
 They also construct a non-installable NSP using synthetic test keys and
 Ounce2NX's own runtime, exercising file access in Unicode directories.
 Wine checks do not replace testing on Windows or with a real console.
+
+## GitHub Actions releases
+
+The existing `release` workflow builds the shared Switch programs, Linux
+toolkit/AppImage and Windows toolkit/desktop ZIP. Windows is cross-compiled
+on Ubuntu 24.04, then the ZIP is unpacked and tested on a Windows runner
+using only its bundled Python and .NET. The GUI test forces software
+rendering and checks first-run installation into an empty data directory.
+
+A manual run uploads artifacts. A `v*` tag also creates a draft release
+containing both platforms and their checksums, only after all checks pass.
 
 ## Troubleshooting
 

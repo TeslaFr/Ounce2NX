@@ -1,5 +1,6 @@
 """Run with the package's Windows Python; creates only a temporary test dir."""
 import json
+import importlib.util
 import os
 import runpy
 import shutil
@@ -22,6 +23,21 @@ def run(args, **kwargs):
         raise RuntimeError(f"{args[0]} returned {p.returncode}: {p.stdout}\n{p.stderr}")
     return p.stdout
 
+
+# Match the AppImage's first-run installation into a separate data folder.
+# Tests remain outside the desktop ZIP; only sources inside source.zip ship.
+payload = root / "share/ounce2nx/payload"
+installed = None
+if (payload / "payload.json").is_file():
+    spec = importlib.util.spec_from_file_location("o2n_fetch", root / "engine/o2n_fetch.py")
+    fetch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fetch)
+    parent = Path(tempfile.mkdtemp(prefix="Ounce2NX install é "))
+    installed = parent
+    result = fetch.cmd_bundled([str(payload), str(parent)])
+    root = Path(result["dir"])
+    run([result["python"], "-I", "-c", "import lz4.block; from backports import zstd"])
+    print("Bundled payload installation and installed Python: OK", flush=True)
 
 import lz4.block
 from backports import zstd
@@ -91,3 +107,6 @@ with tempfile.TemporaryDirectory(prefix="Ounce2NX accents é 漢 ") as tmp:
     assert checks["dotnet"]["detail"] == "bundled"
     print("Engine diagnostics: required conversion tools OK", flush=True)
 print("Windows package smoke tests: OK", flush=True)
+
+if installed is not None:
+    shutil.rmtree(installed)

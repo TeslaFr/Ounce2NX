@@ -20,15 +20,16 @@ Other games are untested.
 - Your own dump of the game: its `exefs` and `romfs` folders, or a `.nup`
   file
 - Your console's keys (`prod.keys`)
-- A PC with Linux, or Windows with WSL2
+- A PC with Linux or Windows 10 (version 1903 or later) / Windows 11, x86-64
 - A way to copy files to the SD card: an FTP app on the Switch, USB, or a
   card reader
 - ffmpeg, if you want to re-encode a game's movies
 
 ## Getting started
 
-1. Download `Ounce2NX-x86_64.AppImage` from [Releases](../../releases) and
-   start it:
+1. Download your system's build from [Releases](../../releases).
+   On Windows, extract `Ounce2NX-windows-x86_64.zip` and start `Ounce2NX.exe`.
+   On Linux, start `Ounce2NX-x86_64.AppImage`:
 
    ```bash
    chmod +x Ounce2NX-x86_64.AppImage
@@ -49,9 +50,17 @@ menu.
 To copy the files yourself, see
 [docs/usage.md](docs/usage.md#copying-by-hand).
 
-## Windows (WSL2)
+## Windows
 
-Run the AppImage in WSL2 with Ubuntu.
+The portable ZIP includes Python, .NET and the conversion tools. Keep the
+extracted folder together. At first start it installs its bundled source
+and tools below `%LOCALAPPDATA%/Ounce2NX/`. Software graphics rendering is
+included for virtual machines without OpenGL 3.2. If startup fails, run
+`Diagnose.cmd` next to the executable to save a startup log.
+
+### WSL2 alternative
+
+The Linux AppImage can also run in WSL2 with Ubuntu.
 
 - The window needs the OpenGL drivers:
   `sudo apt install libgl1-mesa-dri`

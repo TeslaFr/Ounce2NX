@@ -1,7 +1,7 @@
 # The desktop app
 
 The desktop app takes a game from your dump to a title on the console and
-copies everything to the SD card. It runs on Linux, and on Windows in WSL2.
+copies everything to the SD card. It runs on Linux and Windows x86-64.
 
 ## AppImage
 
@@ -16,11 +16,22 @@ and later) and FUSE. Without FUSE, start it with
 gvfs-mtp (USB copies), and zenity or kdialog for file dialogs (without one,
 paths are typed).
 
-On Windows it runs in WSL2 with Ubuntu. See the
-[README](../README.md#windows-wsl2) for the packages and memory settings.
+The AppImage can also run in WSL2 with Ubuntu. See the
+[README](../README.md#wsl2-alternative) for the packages and memory settings.
 
 To run a build from source instead: `make gui`, then
 `build/gui/ounce2nx-gui` ([building.md](building.md)).
+
+## Windows portable ZIP
+
+Extract `Ounce2NX-windows-x86_64.zip` and start `Ounce2NX.exe`. It contains
+the same source/toolkit/Python payload as the AppImage, under
+`share/ounce2nx/payload/`, and installs it into `%LOCALAPPDATA%/Ounce2NX/`.
+Settings are stored in `%APPDATA%/Ounce2NX/desktop.ini`.
+
+Windows 10 version 1903 or later is required. The release includes a
+software OpenGL renderer for virtual machines without OpenGL 3.2. Optional:
+`ffmpeg` for movie conversion. `Diagnose.cmd` captures startup errors.
 
 ## The pages
 
@@ -88,7 +99,9 @@ The app's settings are kept in `~/.config/ounce2nx/desktop.ini`.
 A release carries the AppImage and the prebuilt tools it contains: the
 runtime, the settings app, hacBrewPack, npdmtool, nacptool, uam and the
 shader translator with its own .NET runtime. The release workflow
-(`.github/workflows/release.yml`) builds them on Ubuntu 22.04 and tests the
-AppImage there and on Debian, Fedora and Arch Linux. It runs for a pushed
+(`.github/workflows/release.yml`) builds the Linux tools on Ubuntu 22.04 and
+tests the AppImage there and on Debian, Fedora and Arch Linux. The Windows
+ZIP is cross-built on Ubuntu 24.04, then tested on Windows with its bundled
+Python, tools and software renderer. It runs for a pushed
 `v*` tag (a draft release) and by hand. See
 [building.md](building.md#release-builds).
