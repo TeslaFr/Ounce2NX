@@ -10,6 +10,7 @@
 
 #include "desk.hpp"
 #include "engine.hpp"
+#include "graphics.hpp"
 #include "kit.hpp"
 #include "screens.hpp"
 #include "script.hpp"
@@ -45,6 +46,9 @@ int main(int argc, char* argv[])
         std::filesystem::current_path(std::filesystem::u8path(dir), ec);
     }
 
+    if (!prepareGraphics()) {
+        return EXIT_FAILURE;
+    }
     brls::Platform::APP_LOCALE_DEFAULT = brls::LOCALE_EN_US;
     // borealis loads a font of the Switch's button symbols for its button
     // hints and warns when resources/ has none. The window shows no button
