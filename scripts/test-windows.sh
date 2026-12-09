@@ -20,23 +20,16 @@ shutil.copytree(src, dst)
 PY
 wineboot -u > "$ROOT/build/windows/wineboot.log" 2>&1
 WIN_ROOT="$(winepath -w "$TEST")"
-wine "$TEST/python/python.exe" -I -X utf8 "$WIN_ROOT\\scripts\\windows\\smoke.py" "$WIN_ROOT"
+SCRIPT="$(winepath -w "$ROOT/scripts/windows/smoke.py")"
+PY="$TEST/share/ounce2nx/payload/python/python.exe"
+wine "$PY" -I -X utf8 "$SCRIPT" "$WIN_ROOT"
 if [[ "${O2N_TEST_GUI:-0}" = 1 ]]; then
-    SCRIPT="$ROOT/build/windows/gui-smoke.txt"
-    printf 'wait 1500\nshot windows\nquit\n' > "$SCRIPT"
-    export O2N_UI_SCRIPT="$(winepath -w "$SCRIPT")"
-    export O2N_UI_SHOTS="$(winepath -w "$ROOT/build/windows")"
-    rm -f "$ROOT/build/windows/windows.ppm"
     if [[ "${O2N_TEST_SOFTWARE:-0}" = 1 ]]; then
-        # Force the packaged native Mesa driver under Wine, and make the
-        # first system-driver probe fail to exercise automatic fallback.
         export WINEDLLOVERRIDES="opengl32=n,b"
-        export SDL_OPENGL_LIBRARY='Z:\o2n-missing-opengl-driver.dll'
     fi
-    timeout 60s wine "$TEST/Ounce2NX.exe" > "$ROOT/build/windows/gui-smoke.log" 2>&1
-    if [[ "${O2N_TEST_SOFTWARE:-0}" = 1 ]]; then
-        grep -q 'sdl: GL Renderer: llvmpipe' "$ROOT/build/windows/gui-smoke.log"
-    fi
-    test -s "$ROOT/build/windows/windows.ppm"
-    echo "Windows GUI startup, screenshot and exit: OK"
+    ARGS=()
+    if [[ "${O2N_TEST_SOFTWARE:-0}" = 1 ]]; then ARGS+=(--software); fi
+    GUI="$(winepath -w "$ROOT/scripts/windows/gui_smoke.py")"
+    OUT="$(winepath -w "$ROOT/build/windows/gui-checks")"
+    wine "$PY" -I -X utf8 "$GUI" "$WIN_ROOT" --out "$OUT" "${ARGS[@]}"
 fi

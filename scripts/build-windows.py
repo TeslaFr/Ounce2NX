@@ -2,8 +2,10 @@
 """Build a portable Windows x64 Ounce2NX on Linux. No system installations.
 
 Usage: scripts/build-windows.sh [--check] [--jobs N] [--software-renderer]
-Outputs: build/windows/Ounce2NX-windows-x86_64/ and its .zip.
-The ZIP contains the current local source, including uncommitted changes.
+       [--switch-dir DIR] [--out DIR] [--release]
+Outputs: desktop ZIP, toolkit ZIP, corresponding sources and SHA256SUMS in dist/.
+The desktop uses the same bundled-source/toolkit/Python format as the AppImage.
+--release requires a clean checkout and uses exactly the checked-out commit.
 """
 import argparse
 import hashlib
@@ -15,6 +17,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import tarfile
 import zipfile
 
@@ -100,7 +104,7 @@ def copy_snapshot(root, dest):
                                      "--others", "--exclude-standard"]).decode().split("\0")
     hashes = {}
     for name in sorted(set(names) - {""}):
-        if name.startswith((".git", "build/", "external/", "private/", "docs/superpowers/")):
+        if name == ".git" or name.startswith((".git/", "build/", "dist/", "external/", "private/", "docs/superpowers/")):
             continue
         src = root / name
         if not src.is_file():
@@ -257,8 +261,31 @@ def build_native(jobs):
          "-nodeReuse:false"])
 
 
-def switch_binaries(package):
-    """Reuse a verified release only when its Switch build inputs match locally."""
+def switch_binaries(package, artifact=None, commit=None):
+    """Current workflow's Switch build, or a source-verified local fallback."""
+    if artifact is not None:
+        artifact = Path(artifact).resolve()
+        manifest = json.loads((artifact / "switch-manifest.json").read_text())
+        if manifest.get("commit") != commit:
+            raise RuntimeError("Switch artifact commit does not match the checkout commit")
+        files = manifest.get("files") or {}
+        for name in ("build/o2n-game.nso", "build/Ounce2NX.nro"):
+            if name not in files:
+                raise RuntimeError("Switch artifact is missing " + name)
+        checked = []
+        for name, digest in files.items():
+            src = artifact / name
+            if not (name in ("build/o2n-game.nso", "build/Ounce2NX.nro") or name.startswith("build/licenses/")):
+                raise RuntimeError("Unexpected Switch artifact path: " + name)
+            if not src.resolve().is_relative_to(artifact) or not src.is_file() or sha256(src) != digest:
+                raise RuntimeError("Switch artifact member SHA-256 mismatch: " + name)
+            checked.append((name, src))
+        for name, src in checked:
+            dest = package / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+        return {"commit": commit, "files": files, "origin": "workflow"}
+
     name = "ounce2nx-toolkit-linux-x86_64.zip"
     archive = download(f"https://github.com/traumzip/Ounce2NX/releases/download/{SWITCH_RELEASE}/{name}",
                        CACHE / name, SWITCH_SHA)
@@ -325,30 +352,39 @@ def install_python(package):
     return wheels
 
 
-def licences(package):
-    """Use the project's licence inventory, with cross-build source locations."""
+def licences(package, tools):
+    """GUI/Python/SDL notices beside the app; runtime/tool notices in toolkit."""
     spec = importlib.util.spec_from_file_location("collect_licenses", ROOT / "scripts/collect-licenses.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.check_extracts()
     out = package / "resources/licenses"
-    # CMake already assembled GUI licences; preserve their index.
     index = (out / "README.txt").read_text()
+    tool_out = tools / "build/licenses"
+    shutil.rmtree(tool_out, ignore_errors=True)
+    tool_out.mkdir(parents=True)
+    tool_index = ["Licences of the Switch runtime, settings app and Windows host tools.\n"]
     replacements = {"external/hacBrewPack-src/": "external/windows/hacBrewPack/",
                     "external/mbedtls-src/": "external/windows/mbedtls/",
                     "external/uam-src/": "external/windows/uam/"}
-    for name, version, licence, url, builds, texts, note in module.PARTS:
-        if "tools" not in builds or "gui" in builds:
+    nuget = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
+    runtime = json.loads((WORK / "xlate/o2n_xlate.runtimeconfig.json").read_text())
+    version = next(f["version"] for f in runtime["runtimeOptions"]["includedFrameworks"]
+                   if f["name"] == "Microsoft.NETCore.App")
+    pack = nuget / "microsoft.netcore.app.runtime.win-x64" / version
+    dotnet = {"dotnet.txt": pack / "LICENSE.TXT",
+              "dotnet-ThirdPartyNotices.txt": pack / "THIRD-PARTY-NOTICES.TXT"}
+    for name, ver, licence, url, builds, texts, note in module.PARTS:
+        if not set(builds) & {"settings", "runtime", "tools"}:
             continue
-        index += f"\n{name}\n  {version}, {licence}\n  {url}\n"
+        tool_index.append(f"{name}\n  {ver}, {licence}\n  {url}\n  " + ", ".join(texts) + "\n")
         for dest, source in texts.items():
-            if source.startswith("external/xlate/licenses/"):
-                # NuGet's runtime pack provides the exact Windows runtime notices.
-                continue
             for old, new in replacements.items():
                 source = source.replace(old, new)
-            target = out / dest
+            src = dotnet.get(dest, ROOT / source)
+            target = tool_out / dest
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / source, target)
+            shutil.copyfile(src, target)
     sdl = ROOT / "external/borealis/library/lib/extern/SDL"
     for name, source in {"SDL2.txt": sdl / "LICENSE.txt", "SDL2-hidapi.txt": sdl / "src/hidapi/LICENSE.txt",
                          "SDL2-hidapi-bsd.txt": sdl / "src/hidapi/LICENSE-bsd.txt",
@@ -357,52 +393,85 @@ def licences(package):
                          "SDL2-yuv2rgb.txt": sdl / "src/video/yuv2rgb/LICENSE"}.items():
         shutil.copyfile(source, out / name)
     index += "\nSDL2 (including HIDAPI, fdlibm, qsort, yuv2rgb): SDL2*.txt.\n"
-    # Runtime-pack licence files are under NuGet's package directory, not
-    # the Linux dotnet installation (whose notices describe another build).
-    nuget = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
-    runtime = json.loads((WORK / "xlate/o2n_xlate.runtimeconfig.json").read_text())
-    version = next(f["version"] for f in runtime["runtimeOptions"]["includedFrameworks"]
-                   if f["name"] == "Microsoft.NETCore.App")
-    pack = nuget / "microsoft.netcore.app.runtime.win-x64" / version
-    if not pack.is_dir():
-        raise RuntimeError("No Windows .NET runtime pack licence texts for " + version)
-    for name in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
-        matches = list(pack.rglob(name))
-        if not matches:
-            raise RuntimeError("Missing .NET runtime licence " + name)
-        shutil.copyfile(matches[0], out / ("dotnet-" + name))
-    index += "\nWindows .NET runtime: dotnet-LICENSE.TXT, dotnet-THIRD-PARTY-NOTICES.TXT.\n"
-    index += "\nWindows Python and its libraries: python/LICENSE*.txt in this package.\n"
     shutil.copytree(ROOT / "third_party/licenses/python", out / "python", dirs_exist_ok=True)
-    index += "Python dependency notices: resources/licenses/python/ (python-build-standalone 20261026).\n"
-    index += "Python wheel notices: python/Lib/site-packages/*.dist-info/licenses.\n"
-    index += "Switch runtime and settings licences: build/licenses/README.txt.\n"
-    index += "MinGW-w64 runtime notices: mingw-runtime/; GCC Runtime Library Exception applies to libgcc/libstdc++.\n"
+    index += "Python notices: resources/licenses/python/ and share/ounce2nx/payload/python/LICENSE.txt.\n"
+    index += "Python wheels: share/ounce2nx/payload/python/Lib/site-packages/*.dist-info/licenses.\n"
+    index += "Runtime and tool notices: build/licenses/ in the payload's toolkit ZIP.\n"
+    # Arch and Ubuntu install these notices in different locations.
+    candidates = [Path("/usr/share/licenses") / n for n in
+                  ("mingw-w64-crt", "mingw-w64-headers", "mingw-w64-winpthreads", "mingw-w64-gcc", "libgcc", "libstdc++")]
+    candidates += [Path("/usr/share/doc") / n for n in
+                   ("mingw-w64-common", "mingw-w64-x86-64-dev", "gcc-mingw-w64-base",
+                    "gcc-mingw-w64-x86-64-posix", "g++-mingw-w64-x86-64-posix")]
     notices = out / "mingw-runtime"
     notices.mkdir(exist_ok=True)
-    # Arch packages ship their licensing materials separately from the DLLs.
-    candidates = [Path("/usr/share/licenses/mingw-w64-crt"), Path("/usr/share/licenses/mingw-w64-headers"),
-                  Path("/usr/share/licenses/mingw-w64-winpthreads"), Path("/usr/share/licenses/mingw-w64-gcc"), Path("/usr/share/licenses/libgcc"),
-                  Path("/usr/share/licenses/libstdc++")]
-    gpl = next((p for p in (Path("/usr/share/licenses/spdx/GPL-3.0-only.txt"),
-                            Path("/usr/share/licenses/common/GPL3")) if p.is_file()), None)
-    if gpl is None:
-        raise RuntimeError("GCC licence text missing (pacman: licenses)")
-    shutil.copyfile(gpl, notices / "GPL-3.0.txt")
     for source in candidates:
         if source.is_dir():
-            shutil.copytree(source, notices / source.name, dirs_exist_ok=True)
-    if not any(notices.iterdir()):
-        raise RuntimeError("MinGW runtime licence texts not found in /usr/share/licenses")
+            shutil.copytree(source, notices / source.name, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("changelog*", "README*", "NEWS*"))
+    gpl = next((p for p in (Path("/usr/share/licenses/spdx/GPL-3.0-only.txt"),
+                            Path("/usr/share/licenses/common/GPL3"),
+                            Path("/usr/share/common-licenses/GPL-3")) if p.is_file()), None)
+    if gpl is None or not any(notices.iterdir()):
+        raise RuntimeError("MinGW/GCC licence texts are missing")
+    shutil.copyfile(gpl, notices / "GPL-3.0.txt")
+    shutil.copytree(notices, tool_out / "mingw-runtime", dirs_exist_ok=True)
+    tool_index.append("MinGW/GCC runtime: mingw-runtime/ (GCC Runtime Library Exception).\n")
+    index += "MinGW/GCC runtime: mingw-runtime/ (GCC Runtime Library Exception).\n"
     (out / "README.txt").write_text(index)
-    # Source corresponding to the packaged GPL-2.0 hacBrewPack, including our build recipe.
-    source_zip = package / "hacbrewpack-source.zip"
-    run(["git", "archive", "--format=zip", "--prefix=hacBrewPack/", "-o", source_zip,
+    (tool_out / "README.txt").write_text("\n".join(tool_index))
+
+
+def hacbrewpack_source(out):
+    name = "hacbrewpack-source-" + HBP_COMMIT[:12] + "-windows.zip"
+    path = out / name
+    run(["git", "archive", "--format=zip", "--prefix=hacBrewPack/", "-o", path,
          HBP_COMMIT, "--", ".", ":(exclude)src/mbedtls"], cwd=CACHE / "hacBrewPack")
-    with zipfile.ZipFile(source_zip, "a", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as z:
         z.write(CACHE / "mbedtls-2.16.12.tar.gz", "mbedtls-2.16.12.tar.gz")
-        for name in ("scripts/build-windows.py", "scripts/windows/mingw.cmake", "scripts/windows/utf8.manifest"):
-            z.write(ROOT / name, name)
+        for item in ("scripts/build-windows.py", "scripts/windows/mingw.cmake", "scripts/windows/utf8.manifest"):
+            z.write(ROOT / item, item)
+        z.writestr("README.txt", "hacBrewPack " + HBP_COMMIT + " with Mbed TLS 2.16.12.\n"
+                   "Windows cross-build recipe: build_native() in scripts/build-windows.py.\n"
+                   "The repository source, required by that script, accompanies the desktop app in source.zip.\n")
+    return path, {"url": "https://github.com/gayhearts/hacBrewPack", "commit": HBP_COMMIT,
+                  "license": "GPL-2.0", "source": name, "mbedtls": "2.16.12"}
+
+
+def write_source(root, path, repository, release=False):
+    root = Path(root)
+    base = run(["git", "rev-parse", "HEAD"], cwd=root, capture=True)
+    dirty = bool(run(["git", "status", "--porcelain"], cwd=root, capture=True))
+    if release and dirty:
+        raise RuntimeError("Release builds require a clean committed checkout")
+    repo = repository.split("/")[1]
+    if not dirty:
+        run(["git", "archive", "--format=zip", "--prefix=" + repo + "-" + base + "/",
+             "-o", Path(path).resolve(), base], cwd=root)
+        return base, base
+    # A local tree gets a content identity, so another dirty build cannot
+    # reuse a previously installed checkout with different source contents.
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp)
+        hashes = copy_snapshot(root, tree)
+        commit = hashlib.sha1(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.comment = commit.encode("ascii")
+            for name in sorted(hashes):
+                z.write(tree / name, repo + "-" + commit + "/" + name)
+    return commit, base
+
+
+def write_toolkit(tree, path, commit, hbp):
+    files = sorted(p for prefix in ("build", "external") for p in (tree / prefix).rglob("*") if p.is_file())
+    manifest = {"commit": commit, "os": "windows", "arch": "x86_64",
+                "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "files": {p.relative_to(tree).as_posix(): sha256(p) for p in files},
+                "sources": {"hacbrewpack": hbp}}
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps(manifest, indent=1))
+        for p in files:
+            z.write(p, p.relative_to(tree).as_posix())
 
 
 def install_software_renderer(package):
@@ -430,59 +499,89 @@ def install_software_renderer(package):
             "files": {p.name: sha256(p) for p in dest.glob("*.dll")}}
 
 
-def package_app(software_renderer=False):
-    staging = WORK / "package.tmp"
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir()
-    source_hashes = copy_snapshot(ROOT, staging)
+def write_checksums(out, files):
+    sums = out / "SHA256SUMS"
+    entries = {}
+    if sums.is_file():
+        for line in sums.read_text().splitlines():
+            fields = line.split()
+            if len(fields) == 2: entries[fields[1]] = fields[0]
+    for path in files: entries[path.name] = sha256(path)
+    sums.write_text("".join(entries[name] + "  " + name + "\n" for name in sorted(entries)))
+
+
+def package_app(software_renderer=False, switch_dir=None, out=None, release=False):
+    out = Path(out or ROOT / "dist").resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    base = run(["git", "rev-parse", "HEAD"], capture=True)
+    remote = os.environ.get("GITHUB_REPOSITORY") or run(["git", "remote", "get-url", "origin"], capture=True)
+    repository = re.sub(r"^.*github\.com[:/]", "", remote).removesuffix(".git")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repository):
+        raise RuntimeError("No GitHub owner/repository for the bundled source")
+    staging, tools = WORK / "package.tmp", WORK / "toolkit.tmp"
+    for folder in (staging, tools):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+    payload = staging / "share/ounce2nx/payload"
+    payload.mkdir(parents=True)
+    commit, base = write_source(ROOT, payload / "source.zip", repository, release)
     gui = WORK / "gui"
     shutil.copy2(gui / "ounce2nx-gui.exe", staging / "Ounce2NX.exe")
     for name in ("resources", "engine"):
         shutil.copytree(gui / name, staging / name, dirs_exist_ok=True)
-    shutil.copytree(WORK / "tools", staging / "external/bin")
-    shutil.copytree(WORK / "xlate", staging / "external/xlate",
-                    ignore=shutil.ignore_patterns("*.pdb"))
-    switch = switch_binaries(staging)
-    wheels = install_python(staging)
+    shutil.copytree(WORK / "tools", tools / "external/bin")
+    shutil.copytree(WORK / "xlate", tools / "external/xlate", ignore=shutil.ignore_patterns("*.pdb"))
+    switch = switch_binaries(tools, artifact=switch_dir, commit=base)
+    wheels = install_python(payload)
     renderer = install_software_renderer(staging) if software_renderer else None
     shutil.copyfile(ROOT / "scripts/windows/Diagnose.cmd", staging / "Diagnose.cmd")
+    shutil.copyfile(ROOT / "scripts/windows/diagnose.py", staging / "engine/diagnose.py")
     runtime_dirs = [Path("/usr/x86_64-w64-mingw32/bin")]
     for name in ("libstdc++-6.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll"):
         path = Path(run([CROSS + "g++", "-print-file-name=" + name], capture=True))
-        if path.is_file():
-            runtime_dirs.append(path.resolve().parent)
-    runtime_dirs += [staging / "python", staging / "python/DLLs", staging / "external/xlate"]
-    # Dependencies may live beside another executable, e.g. Python's VC runtime.
-    folders = {f.parent for f in staging.rglob("*") if f.suffix.lower() in (".exe", ".dll", ".pyd")}
-    for folder in sorted(folders):
+        if path.is_file(): runtime_dirs.append(path.resolve().parent)
+    runtime_dirs += [payload / "python", payload / "python/DLLs", tools / "external/xlate"]
+    for folder in sorted({p.parent for tree in (staging, tools) for p in tree.rglob("*")
+                          if p.suffix.lower() in (".exe", ".dll", ".pyd")}):
         bundle_dlls(folder, runtime_dirs)
-    licences(staging)
-    manifest = {"target": "windows-x86_64", "local_build": True,
-                "commit": run(["git", "rev-parse", "HEAD"], capture=True),
-                "source_sha256": source_hashes, "switch_binaries": switch,
+    licences(staging, tools)
+    hbp, hbp_info = hacbrewpack_source(out)
+    toolkit = out / "ounce2nx-toolkit-windows-x86_64.zip"
+    write_toolkit(tools, toolkit, commit, hbp_info)
+    shutil.copyfile(toolkit, payload / toolkit.name)
+    shutil.copyfile(hbp, payload / hbp.name)
+    owner, repo = repository.split("/")
+    ref = os.environ.get("GITHUB_REF_NAME") or run(["git", "branch", "--show-current"], capture=True) or base
+    if commit != base: ref = "local-" + commit
+    doc = {"owner": owner, "repo": repo, "ref": ref, "commit": commit,
+           "python": PY_NAME.removesuffix(".tar.gz"), "source": "source.zip",
+           "source_sha256": sha256(payload / "source.zip"),
+           "toolkit": toolkit.name, "toolkit_sha256": sha256(toolkit),
+           "hacbrewpack_source": hbp.name, "hacbrewpack_source_sha256": sha256(hbp)}
+    (payload / "payload.json").write_text(json.dumps(doc, indent=1) + "\n")
+    metadata = {"target": "windows-x86_64", "commit": commit, "base_commit": base,
+                "local_build": commit != base, "switch_binaries": switch,
                 "python": {"archive": PY_NAME, "sha256": PY_SHA, "wheels": wheels},
                 "software_renderer": renderer,
                 "native_sources": {"uam": UAM_COMMIT, "hacBrewPack": HBP_COMMIT,
                                    "mbedtls": "2.16.12", "switch-tools": SWITCH_TOOLS_COMMIT}}
-    (staging / "windows-build.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    (staging / "WINDOWS.txt").write_text("Local Windows x64 build (Windows 10 version 1903 or later). Start Ounce2NX.exe.\n"
-        "Python, .NET and conversion tools are included. Keep this folder together.\n"
-        "Movie conversion requires ffmpeg on PATH. FTP and SD card copying need no extra tools.\n"
-        "If the window closes at startup, run Diagnose.cmd to save ounce2nx-startup.log.\n"
-        "This contains local source changes; see windows-build.json for their hashes.\n"
-        "Do not distribute your keys or game dumps with this package.\n")
-    if PACKAGE.exists():
-        shutil.rmtree(PACKAGE)
+    (staging / "windows-build.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    (staging / "WINDOWS.txt").write_text(
+        "Windows x64, Windows 10 version 1903 or later. Start Ounce2NX.exe.\n"
+        "Keep this folder together. Python, .NET and conversion tools are included.\n"
+        "At first start, the app installs its own version below %LOCALAPPDATA%/Ounce2NX.\n"
+        "Sources and tools are bundled in share/ounce2nx/payload, as in the Linux AppImage.\n"
+        "Movie conversion requires ffmpeg on PATH.\n"
+        "For startup errors, run Diagnose.cmd to save ounce2nx-startup.log.\n")
+    if PACKAGE.exists(): shutil.rmtree(PACKAGE)
     staging.rename(PACKAGE)
-    archive = PACKAGE.with_suffix(".zip")
+    archive = out / (PACKAGE.name + ".zip")
     part = archive.with_suffix(".zip.part")
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for path in sorted(PACKAGE.rglob("*")):
-            if path.is_file():
-                z.write(path, PACKAGE.name + "/" + path.relative_to(PACKAGE).as_posix())
+            if path.is_file(): z.write(path, PACKAGE.name + "/" + path.relative_to(PACKAGE).as_posix())
     os.replace(part, archive)
-    archive.with_suffix(".zip.sha256").write_text(sha256(archive) + "  " + archive.name + "\n")
+    write_checksums(out, (toolkit, hbp, archive))
     print("\nWindows build: " + str(archive), flush=True)
 
 
@@ -492,6 +591,9 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
     parser.add_argument("--software-renderer", action="store_true",
                         help="include Mesa/LLVMpipe for Windows VMs without OpenGL 3.2")
+    parser.add_argument("--switch-dir", type=Path, help="Switch artifact from this workflow run")
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--release", action="store_true", help="require clean committed source")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
@@ -501,8 +603,10 @@ def main():
         return
     WORK.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
+    if args.release and run(["git", "status", "--porcelain"], capture=True):
+        raise RuntimeError("Release builds require a clean committed checkout")
     build_native(str(args.jobs))
-    package_app(args.software_renderer)
+    package_app(args.software_renderer, args.switch_dir, args.out, args.release)
 
 
 if __name__ == "__main__":

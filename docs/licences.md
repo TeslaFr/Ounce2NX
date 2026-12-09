@@ -14,6 +14,7 @@ Every build carries the licence texts of what it contains, with a
 | The desktop app | `resources/licenses/` beside the program |
 | The prebuilt tools | `build/licenses/` in the toolkit zip |
 | The AppImage | `usr/bin/resources/licenses/` inside it |
+| The Windows ZIP | `resources/licenses/`; toolkit notices in the payload ZIP; optional Mesa/LLVM notices in `renderers/software/` |
 
 Texts that no fetched source carries as a file of its own are in
 [`third_party/licenses/`](../third_party/licenses/README.md).
@@ -32,6 +33,8 @@ Texts that no fetched source carries as a file of its own are in
   nacptool (ISC), uam (zlib) with Mesa code (MIT), and the shader translator
   (Ryujinx's library and nxnative's additions, MIT) with the .NET runtime
   (MIT).
+- The Windows ZIP adds SDL2, Windows Python and its libraries, MinGW/GCC
+  runtimes, and optionally Mesa/LLVMpipe (MIT, Apache-2.0 with LLVM exceptions).
 - The AppImage adds SDL2 (zlib), Python 3.12 (PSF-2.0) with its libraries,
   lz4, backports.zstd, and the AppImage runtime (MIT) with libfuse
   (LGPL-2.1).
@@ -42,7 +45,10 @@ Texts that no fetched source carries as a file of its own are in
   and in the AppImage, with the Mbed TLS archive and the build script.
 - libfuse (LGPL-2.1): its source and the AppImage runtime's are in the
   AppImage, under `usr/share/ounce2nx/source/`.
-- Ounce2NX itself: this repository; the AppImage carries it as `source.zip`.
+- Windows hacBrewPack: `hacbrewpack-source-<commit>-windows.zip` contains
+  the same upstream sources, Mbed TLS archive and the Windows build recipe.
+- Ounce2NX itself: this repository; both desktop distributions carry it as
+  `source.zip` in their payload.
 
 ## Choices made
 
