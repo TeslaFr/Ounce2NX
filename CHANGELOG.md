@@ -3,6 +3,17 @@
 What each release fixes, adds, improves or removes. The release workflow puts
 a version's list into its release notes (`scripts/release-notes.sh`).
 
+## 0.1.4
+
+### New
+
+- Native Windows x64 desktop app, with Python and the conversion tools
+  included in a portable ZIP.
+- Software OpenGL rendering for Windows virtual machines without a
+  compatible graphics driver, and startup diagnostics with `Diagnose.cmd`.
+- Windows builds and package checks in the release workflow, alongside
+  the Linux AppImage and prebuilt tools.
+
 ## 0.1.3
 
 Build your titles again for this version.
