@@ -487,6 +487,11 @@ std::vector<std::string> pythonCommand()
         return {g_settings.python};
     }
 #ifdef _WIN32
+    std::string bundled = appDir() + "/python/python.exe";
+    std::error_code ec;
+    if (fs::is_regular_file(u8(bundled), ec)) {
+        return {bundled};
+    }
     return {"py", "-3"};
 #else
     return {"python3"};

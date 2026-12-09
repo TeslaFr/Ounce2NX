@@ -2,6 +2,7 @@
 // console, with the checkout's own tools doing the work
 // (tools/engine/o2n_engine.py). Linux first; Windows and macOS build too.
 #include <borealis.hpp>
+#include <SDL2/SDL.h> // declares SDL_main for SDL's Windows startup wrapper
 
 #include <cstdlib>
 #include <cstring>
@@ -14,7 +15,11 @@
 #include "script.hpp"
 #include "tasks.hpp"
 
+#ifdef _WIN32
+int SDL_main(int argc, char* argv[])
+#else
 int main(int argc, char* argv[])
+#endif
 {
     using namespace o2n::gui;
     for (int i = 1; i < argc; i++) {
