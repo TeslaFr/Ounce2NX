@@ -109,6 +109,16 @@ release after checking the archive checksum, member hashes and matching
 Switch build inputs. If those inputs have changed, the command refuses to
 reuse the release binaries; a matching devkitPro build is then needed.
 
+For WinBoat, Remote Desktop, or Windows without an OpenGL 3.2 driver, add
+`--software-renderer` to the build command. This downloads a pinned Mesa
+Windows distribution and bundles its LLVMpipe renderer (needs `7z`, from
+Arch's `7zip` package). The app checks the actual OpenGL version before
+starting and automatically uses the bundled software renderer when needed.
+The renderer only draws the desktop interface; the conversion tools are
+unchanged. Set `O2N_SOFTWARE_RENDERING=1` to force it for diagnostics.
+`Diagnose.cmd` saves startup output and the process exit code in
+`ounce2nx-startup.log` next to the executable.
+
 For a local smoke test with Wine:
 
 ```bash
@@ -116,6 +126,8 @@ sudo pacman -S --needed wine  # if Wine is missing
 ./scripts/test-windows.sh
 # Also open the GUI, capture a screenshot and exit (requires a display):
 O2N_TEST_GUI=1 ./scripts/test-windows.sh
+# Exercise automatic software fallback (build with --software-renderer first):
+O2N_TEST_GUI=1 O2N_TEST_SOFTWARE=1 ./scripts/test-windows.sh
 ```
 
 Tests use `build/windows/wine-prefix/` and a relocated copy of the package

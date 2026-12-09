@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a portable Windows x64 Ounce2NX on Linux. No system installations.
 
-Usage: scripts/build-windows.sh [--check] [--jobs N]
+Usage: scripts/build-windows.sh [--check] [--jobs N] [--software-renderer]
 Outputs: build/windows/Ounce2NX-windows-x86_64/ and its .zip.
 The ZIP contains the current local source, including uncommitted changes.
 """
@@ -29,6 +29,8 @@ SWITCH_TOOLS_COMMIT = "22756068dd0ed6ff9734c59cb4f99ebd3f62555b"  # 1.13.1
 MBED_SHA = "294871ab1864a65d0b74325e9219d5bcd6e91c34a3c59270c357bb9ae4d5c393"
 PY_NAME = "cpython-3.12.16+20261026-x86_64-pc-windows-msvc-install_only.tar.gz"
 PY_SHA = "590dfcbe3a34c07301e6332e13e2188b98655cd072b08afa45a7998dc4c22bc5"
+MESA_FILE = "mesa3d-26.3.1-release-msvc.7z"
+MESA_SHA = "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1"
 # Same release as the current tree. Verify the manifest AND build inputs before reuse.
 SWITCH_RELEASE = "v0.1.3"
 SWITCH_SHA = "41af88a92cd93c41ee132e3fb2597a7bb4b28439595071347e1e1e0c740f3629"
@@ -403,7 +405,32 @@ def licences(package):
             z.write(ROOT / name, name)
 
 
-def package_app():
+def install_software_renderer(package):
+    if not shutil.which("7z"):
+        raise RuntimeError("The software-renderer build needs 7z (pacman: 7zip)")
+    archive = download("https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/" + MESA_FILE,
+                       CACHE / MESA_FILE, MESA_SHA)
+    dest = package / "renderers/software"
+    dest.mkdir(parents=True, exist_ok=True)
+    run(["7z", "e", "-y", archive, "-o" + str(dest), "x64/opengl32.dll", "x64/libgallium_wgl.dll"])
+    for filename, url, digest in (
+            ("LICENSE.Mesa.txt", "https://gitlab.freedesktop.org/mesa/mesa/-/raw/mesa-26.3.1/docs/license.rst",
+             "0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615"),
+            ("LICENSE.LLVM.txt", "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.6/llvm/LICENSE.TXT",
+             "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee")):
+        source = download(url, CACHE / filename, digest)
+        shutil.copyfile(source, dest / filename)
+    (dest / "README.txt").write_text(
+        "Mesa 26.3.1, with LLVM 23.1.6, Windows x64 MSVC distribution.\n"
+        "Source and build instructions: https://github.com/pal1000/mesa-dist-win/tree/26.3.1\n"
+        "Archive: " + MESA_FILE + "\nSHA-256: " + MESA_SHA + "\n"
+        "Only the desktop OpenGL driver and its Gallium library are included.\n"
+        "Ounce2NX selects llvmpipe for software rendering when system OpenGL is unavailable.\n")
+    return {"mesa": "26.3.1", "llvm": "23.1.6", "archive": MESA_FILE, "sha256": MESA_SHA,
+            "files": {p.name: sha256(p) for p in dest.glob("*.dll")}}
+
+
+def package_app(software_renderer=False):
     staging = WORK / "package.tmp"
     if staging.exists():
         shutil.rmtree(staging)
@@ -418,6 +445,8 @@ def package_app():
                     ignore=shutil.ignore_patterns("*.pdb"))
     switch = switch_binaries(staging)
     wheels = install_python(staging)
+    renderer = install_software_renderer(staging) if software_renderer else None
+    shutil.copyfile(ROOT / "scripts/windows/Diagnose.cmd", staging / "Diagnose.cmd")
     runtime_dirs = [Path("/usr/x86_64-w64-mingw32/bin")]
     for name in ("libstdc++-6.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll"):
         path = Path(run([CROSS + "g++", "-print-file-name=" + name], capture=True))
@@ -433,12 +462,14 @@ def package_app():
                 "commit": run(["git", "rev-parse", "HEAD"], capture=True),
                 "source_sha256": source_hashes, "switch_binaries": switch,
                 "python": {"archive": PY_NAME, "sha256": PY_SHA, "wheels": wheels},
+                "software_renderer": renderer,
                 "native_sources": {"uam": UAM_COMMIT, "hacBrewPack": HBP_COMMIT,
                                    "mbedtls": "2.16.12", "switch-tools": SWITCH_TOOLS_COMMIT}}
     (staging / "windows-build.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (staging / "WINDOWS.txt").write_text("Local Windows x64 build (Windows 10 version 1903 or later). Start Ounce2NX.exe.\n"
         "Python, .NET and conversion tools are included. Keep this folder together.\n"
         "Movie conversion requires ffmpeg on PATH. FTP and SD card copying need no extra tools.\n"
+        "If the window closes at startup, run Diagnose.cmd to save ounce2nx-startup.log.\n"
         "This contains local source changes; see windows-build.json for their hashes.\n"
         "Do not distribute your keys or game dumps with this package.\n")
     if PACKAGE.exists():
@@ -459,6 +490,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="only check Linux build dependencies")
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
+    parser.add_argument("--software-renderer", action="store_true",
+                        help="include Mesa/LLVMpipe for Windows VMs without OpenGL 3.2")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
@@ -469,7 +502,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     build_native(str(args.jobs))
-    package_app()
+    package_app(args.software_renderer)
 
 
 if __name__ == "__main__":
