@@ -51,6 +51,15 @@ export XDG_CONFIG_HOME="$T/user/.config"
 unset PYTHONPATH PYTHONHOME DOTNET_ROOT
 
 py0="$PAY/python/bin/python3"
+"$py0" -I - "$PAY" <<'EOF' || fail "the corresponding source does not match the Linux toolkit"
+import json, pathlib, sys, zipfile
+payload = pathlib.Path(sys.argv[1])
+doc = json.loads((payload / "payload.json").read_text())
+with zipfile.ZipFile(payload / doc["toolkit"]) as z:
+    manifest = json.loads(z.read("manifest.json"))
+assert manifest["os"] == "linux"
+assert doc["hacbrewpack_source"] == manifest["sources"]["hacbrewpack"]["source"]
+EOF
 "$py0" -I -X utf8 "$R/usr/bin/engine/o2n_fetch.py" bundled "$PAY" "$XDG_DATA_HOME/ounce2nx" \
     > "$T/bundled.jsonl" || { cat "$T/bundled.jsonl" >&2; fail "the payload does not install"; }
 read -r CO PY < <("$py0" -I -c '

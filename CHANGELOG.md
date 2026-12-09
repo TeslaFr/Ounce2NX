@@ -14,6 +14,11 @@ a version's list into its release notes (`scripts/release-notes.sh`).
 - Windows builds and package checks in the release workflow, alongside
   the Linux AppImage and prebuilt tools.
 
+### Fixed
+
+- Linux AppImage packaging selects the toolkit's corresponding source
+  archive when Linux and Windows build outputs share the same folder.
+
 ## 0.1.3
 
 Build your titles again for this version.

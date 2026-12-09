@@ -88,13 +88,16 @@ REF="${O2N_APPIMAGE_REF:-$(git symbolic-ref --quiet --short HEAD 2>/dev/null || 
 
 TK="$TOOLKIT_DIR/ounce2nx-toolkit-linux-x86_64.zip"
 [ -f "$TK" ] || fail "$TK is missing (scripts/build-toolkit.py)"
-HBP="$(ls "$TOOLKIT_DIR"/hacbrewpack-source-*.zip 2>/dev/null | head -n 1)"
-[ -n "$HBP" ] || fail "no hacbrewpack-source-*.zip in $TOOLKIT_DIR (scripts/build-toolkit.py)"
-python3 -I - "$TK" "$COMMIT" <<'EOF' || fail "the toolkit is not of commit ${COMMIT:0:12}"
+HBP="$(python3 -I - "$TK" "$COMMIT" <<'EOF'
 import json, sys, zipfile
 m = json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))
-sys.exit(0 if m.get("commit") == sys.argv[2] and m.get("os") == "linux" else 1)
+if m.get("commit") != sys.argv[2] or m.get("os") != "linux":
+    sys.exit(1)
+print(m["sources"]["hacbrewpack"]["source"])
 EOF
+)" || fail "the toolkit is not of commit ${COMMIT:0:12} or has no corresponding source"
+HBP="$TOOLKIT_DIR/$HBP"
+[ -f "$HBP" ] || fail "$HBP is missing (scripts/build-toolkit.py)"
 
 WORK="$ROOT/build/appimage"
 CACHE="$ROOT/build/appimage-cache"
