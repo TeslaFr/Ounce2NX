@@ -384,7 +384,7 @@ class Opts:
         self.maxregs = {}
         self.j = default_jobs()
         self.timeout, self.mem = 3600, None
-        self.uam = os.path.join(ROOT, "external", "bin", "o2n-uam")
+        self.uam = os.path.join(ROOT, "external", "bin", "o2n-uam" + (".exe" if os.name == "nt" else ""))
         self.xlate = os.path.join(ROOT, "external", "xlate", "o2n_xlate.dll")
         pos = []
         it = iter(argv)

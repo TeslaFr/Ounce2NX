@@ -2230,7 +2230,7 @@ def uam_changed(folder, built):
     built differently (o2n_shbuild.py uam_reaches). A record from before
     the uam was recorded goes by the work dir's tools.json, which names the
     uam of its last build."""
-    uam = os.path.join(REPO, "external", "bin", "o2n-uam")
+    uam = os.path.join(REPO, "external", "bin", "o2n-uam" + (".exe" if os.name == "nt" else ""))
     old, old_id = built.get("uam"), built.get("uam_id")
     if not old:
         old, old_id = read_tools_stamp(os.path.join(job_dir(folder), "build"))
@@ -2274,7 +2274,7 @@ def chosen_pack_advice(folder, pack):
     shaders.uam.json (o2n_shbuild.py) names the uam that built it; a pack
     from before that record is checked for shaders a uam before the dFdy fix
     built (o2n_shpack.py old_dfdy_count), once per pack file."""
-    uam = os.path.join(REPO, "external", "bin", "o2n-uam")
+    uam = os.path.join(REPO, "external", "bin", "o2n-uam" + (".exe" if os.name == "nt" else ""))
     try:
         sb = shbuild_mod()
         old, old_id = sb.read_uam_record(pack)

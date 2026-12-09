@@ -122,6 +122,13 @@ else()
 endif()
 target_link_libraries(ounce2nx-gui PRIVATE borealis)
 if(WIN32)
+    enable_language(RC)
+    configure_file("${O2N_ROOT}/scripts/windows/app.rc.in" "${CMAKE_BINARY_DIR}/windows.rc" @ONLY)
+    target_sources(ounce2nx-gui PRIVATE "${CMAKE_BINARY_DIR}/windows.rc")
+    set_target_properties(ounce2nx-gui PROPERTIES WIN32_EXECUTABLE TRUE)
+    # Keep SDL's main macro out of C++ member names. main.cpp explicitly
+    # supplies SDL_main for the SDL2main Windows startup wrapper.
+    target_compile_definitions(ounce2nx-gui PRIVATE NOMINMAX SDL_MAIN_HANDLED)
     target_link_libraries(ounce2nx-gui PRIVATE ole32 shell32 uuid)
 endif()
 if(UNIX AND NOT APPLE)

@@ -75,6 +75,57 @@ the toolkit and the AppImage are made for the commit checked out. Without
 a GitHub `origin` remote, set `O2N_APPIMAGE_REPO=<owner>/<repo>` first: the
 AppImage records it as the repository its source comes from.
 
+## Local Windows x64 build from Linux
+
+The local cross-build uses MinGW-w64. On Arch Linux or Garuda, install its
+build prerequisites:
+
+```bash
+sudo pacman -Syu --needed mingw-w64-gcc cmake ninja meson dotnet-sdk python-mako bison flex git make curl
+```
+
+Then, from this checkout:
+
+```bash
+./scripts/build-windows.sh --check
+./scripts/build-windows.sh --jobs 8
+```
+
+The result is `build/windows/Ounce2NX-windows-x86_64.zip`. Extract the whole
+archive on Windows 10 version 1903 or later (including Windows 11) and start
+`Ounce2NX.exe`. The native executables request the UTF-8 Windows code page
+so that non-ASCII paths also work in their C filesystem calls. Python, the extractor's
+packages, the .NET runtime and the native conversion tools are included.
+Movie conversion still requires ffmpeg on PATH.
+
+This command snapshots the current local source, including uncommitted
+changes, and records the source hashes in `windows-build.json`. Downloaded
+sources are cached in `external/windows/`; Windows objects and binaries
+stay under `build/windows/`, separately from Linux builds. It does not
+install system packages or change GitHub Actions.
+
+The Switch runtime and settings application are reused from the pinned
+release after checking the archive checksum, member hashes and matching
+Switch build inputs. If those inputs have changed, the command refuses to
+reuse the release binaries; a matching devkitPro build is then needed.
+
+For a local smoke test with Wine:
+
+```bash
+sudo pacman -S --needed wine  # if Wine is missing
+./scripts/test-windows.sh
+# Also open the GUI, capture a screenshot and exit (requires a display):
+O2N_TEST_GUI=1 ./scripts/test-windows.sh
+```
+
+Tests use `build/windows/wine-prefix/` and a relocated copy of the package
+whose path contains spaces and an accent. They exercise Python imports,
+the translator, shader compilation, NACP/NPDM generation and engine
+diagnostics without an external Windows Python or .NET installation.
+They also construct a non-installable NSP using synthetic test keys and
+Ounce2NX's own runtime, exercising file access in Unicode directories.
+Wine checks do not replace testing on Windows or with a real console.
+
 ## Troubleshooting
 
 | Problem | Fix |
