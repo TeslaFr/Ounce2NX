@@ -9,6 +9,13 @@ Build your games again with this version.
 
 ### New
 
+- Native Windows x64 desktop app, with Python and the conversion tools
+  included in a portable ZIP.
+- Software OpenGL rendering for Windows virtual machines without a
+  compatible graphics driver, and startup diagnostics with `Diagnose.cmd`.
+- Windows builds and package checks in the release workflow, alongside
+  the Linux AppImage and prebuilt tools.
+
 - Experimental Donkey Kong Bananza support, overclocking required.
 - Mario Tennis Fever: the reworked fps limiter is back.
 - Dynamic resolution recovers faster after a heavy scene.
@@ -37,6 +44,9 @@ Build your games again with this version.
 - Shaders load faster from the SD card.
 
 ### Fixed
+
+- Linux AppImage packaging selects the toolkit's corresponding source
+  archive when Linux and Windows build outputs share the same folder.
 
 - Mario Tennis Fever: game work queued in a frame that was not shown was
   lost. After Play again, this made the talking flower in the corner of a
@@ -92,13 +102,6 @@ Build your titles again for this version.
 
 ### New
 
-- Native Windows x64 desktop app, with Python and the conversion tools
-  included in a portable ZIP.
-- Software OpenGL rendering for Windows virtual machines without a
-  compatible graphics driver, and startup diagnostics with `Diagnose.cmd`.
-- Windows builds and package checks in the release workflow, alongside
-  the Linux AppImage and prebuilt tools.
-
 - New **Texture detail** setting for Pokopia, Fast Fusion and Mario Tennis
   Fever: how sharp the game's textures are. Lower settings leave more
   memory free. Pokopia was stuck with blurry textures before and can now go
@@ -115,9 +118,6 @@ Build your titles again for this version.
   screen, so your button presses show up sooner.
 
 ### Fixed
-
-- Linux AppImage packaging selects the toolkit's corresponding source
-  archive when Linux and Windows build outputs share the same folder.
 
 - Pokopia: blocky clouds in the sky and blocky cloud shadows on the ground.
 - Desktop app: some typed paths to the keys or game folders were not found,
